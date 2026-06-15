@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>TW Document Link Converter</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; padding: 20px; line-height: 1.6; max-width: 800px; margin: auto; background-color: #f4f7f9; }
+        .container { background: white; border: 1px solid #e1e1e1; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.08); }
+        
+        /* 헤더: 하늘색 (#00A8E3) */
+        h2 { color: #00A8E3; margin-top: 0; border-bottom: 2px solid #f0f0f0; padding-bottom: 15px; }
+        
+        input { width: 100%; padding: 12px; margin: 15px 0; border: 2px solid #eee; border-radius: 6px; box-sizing: border-box; transition: border-color 0.3s; }
+        input:focus { border-color: #00A8E3; outline: none; }
+        
+        .button-group { display: flex; gap: 10px; margin-top: 10px; }
+        button { flex: 1; padding: 12px; border: none; cursor: pointer; border-radius: 6px; font-weight: bold; transition: opacity 0.2s; color: white; }
+        button:hover { opacity: 0.9; }
+        
+        /* 자동 변환하기 버튼: 파란색 (#003280) */
+        .btn-convert { background: #003280; width: 100%; font-size: 1.1em; margin-bottom: 10px; }
+        
+        /* 링크 복사하기 버튼: 파란색 (#003280) */
+        .btn-copy { background: #003280; }
+        
+        /* 테스트 버튼: 회색 (#595959) */
+        .btn-test { background: #595959; }
+
+        #result { margin-top: 25px; padding: 20px; background: #f9f9f9; border-radius: 8px; border: 1px solid #eee; display: none; }
+        
+        /* 링크 결과 섹션 분리 */
+        .link-section { margin-bottom: 20px; padding-bottom: 15px; }
+        .link-section:not(:last-child) { border-bottom: 1px dashed #e1e1e1; }
+        
+        /* 결과 링크 텍스트: 파란색 (#003280) */
+        .output-box { 
+            margin: 10px 0; 
+            color: #003280; 
+            font-weight: bold; 
+            font-size: 1em; 
+            word-break: break-all; 
+            background: #fff;
+            padding: 10px;
+            border: 1px dashed #00A8E3;
+            border-radius: 4px;
+        }
+
+        .type-badge { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 0.8em; font-weight: bold; margin-bottom: 5px; }
+        .pdf-badge { background: #e81123; color: white; }
+        .zip-badge { background: #ffb900; color: black; }
+        .other-badge { background: #595959; color: white; }
+        
+        .label { color: #595959; font-weight: bold; font-size: 0.9em; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>SharePoint Smart Link Converter</h2>
+        <p style="color: #595959; font-size: 0.95em;">쉐어포인트 주소를 입력하여 외부 뷰어 또는 다운로드용 링크로 변환하세요.</p>
+        
+        <input type="text" id="urlInput" placeholder="https://parkafm.sharepoint.com/...">
+        <button class="btn-convert" onclick="convert()">자동 변환하기</button>
+
+        <div id="result">
+            <div id="fileTypeBadge" class="type-badge"></div>
+            
+            <div class="link-section" id="viewerSection">
+                <div class="label">변환된 링크 (외부 뷰어 모드):</div>
+                <p id="outputViewer" class="output-box"></p>
+                <div class="button-group">
+                    <button class="btn-copy" onclick="copyToClipboard('outputViewer')">링크 복사하기</button>
+                    <button class="btn-test" onclick="testLink('outputViewer')">테스트</button>
+                </div>
+            </div>
+            
+            <div class="link-section" id="downloadSection">
+                <div class="label">변환된 링크 (직통 다운로드 모드):</div>
+                <p id="outputDownload" class="output-box"></p>
+                <div class="button-group">
+                    <button class="btn-copy" onclick="copyToClipboard('outputDownload')">링크 복사하기</button>
+                    <button class="btn-test" onclick="testLink('outputDownload')">테스트</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function convert() {
+            const input = document.getElementById('urlInput').value.trim();
+            if (!input) return;
+
+            try {
+                const url = new URL(input);
+                const params = new URLSearchParams(url.search);
+                const fileId = params.get('id');
+
+                if (fileId) {
+                    const origin = url.origin;
+                    const fileName = fileId.split('/').pop().toLowerCase();
+                    const badge = document.getElementById('fileTypeBadge');
+                    
+                    const viewerSection = document.getElementById('viewerSection');
+                    const downloadSection = document.getElementById('downloadSection');
+                    
+                    let viewerUrl = "";
+                    let downloadUrl = "";
+
+                    // 사이트 공통 경로 추출 로직 고도화
+                    let sitePath = "/";
+                    if (fileId.includes('/sites/')) {
+                        const parts = fileId.split('/');
+                        const sitesIndex = parts.indexOf('sites');
+                        if (sitesIndex !== -1 && parts[sitesIndex + 1]) {
+                            sitePath = `/sites/${parts[sitesIndex + 1]}`;
+                        }
+                    }
+
+                    // 1. PDF 파일인 경우 -> 뷰어와 다운로드 '둘 다' 생성 및 노출
+                    if (fileName.endsWith('.pdf')) {
+                        viewerUrl = `${origin}${fileId}?web=0&force=0`; // 엣지 팅김 방지 force=0 추가
+                        downloadUrl = `${origin}${sitePath}/_layouts/15/download.aspx?SourceUrl=${fileId}`;
+                        
+                        badge.innerText = "PDF 감지: 멀티 모드 지원";
+                        badge.className = "type-badge pdf-badge";
+                        
+                        viewerSection.style.display = "block";
+                        downloadSection.style.display = "block";
+                    } 
+                    // 2. 압축 파일인 경우 -> 다운로드 모드만 노출
+                    else if (fileName.endsWith('.zip') || fileName.endsWith('.7z') || fileName.endsWith('.rar')) {
+                        downloadUrl = `${origin}${sitePath}/_layouts/15/download.aspx?SourceUrl=${fileId}`;
+                        
+                        badge.innerText = "Zip (Download Mode)";
+                        badge.className = "type-badge zip-badge";
+                        
+                        viewerSection.style.display = "none";
+                        downloadSection.style.display = "block";
+                    }
+                    // 3. 기타 파일 -> 일반 링크 기본 노출
+                    else {
+                        viewerUrl = `${origin}${fileId}`;
+                        
+                        badge.innerText = "Other File";
+                        badge.className = "type-badge other-badge";
+                        
+                        viewerSection.style.display = "block";
+                        downloadSection.style.display = "none";
+                    }
+                    
+                    // 각각의 텍스트 박스에 결과 주입
+                    document.getElementById('outputViewer').innerText = viewerUrl ? decodeURIComponent(viewerUrl) : "";
+                    document.getElementById('outputDownload').innerText = downloadUrl ? decodeURIComponent(downloadUrl) : "";
+                    
+                    document.getElementById('result').style.display = 'block';
+                } else {
+                    alert('올바른 주소 형식이 아닙니다. "id=" 파라미터가 포함된 링크를 넣어주세요.');
+                }
+            } catch (e) {
+                alert('URL 형식이 잘못되었습니다.');
+            }
+        }
+
+        // 복사 타겟 지정을 위한 id 파라미터 추가
+        function copyToClipboard(targetId) {
+            const text = document.getElementById(targetId).innerText;
+            if(!text) return;
+            navigator.clipboard.writeText(text).then(() => alert('링크가 복사되었습니다!'));
+        }
+
+        // 테스트 타겟 지정을 위한 id 파라미터 추가
+        function testLink(targetId) {
+            const text = document.getElementById(targetId).innerText;
+            if (text) {
+                window.open(text, '_blank');
+            }
+        }
+    </script>
+</body>
+</html>
